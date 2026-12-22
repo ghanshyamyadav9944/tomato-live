@@ -33,3 +33,10 @@ async def health():
     await db.pool.fetchval("SELECT 1")
     await db.r.ping()
     return {"status": "ok"}
+
+from fastapi.responses import RedirectResponse
+
+
+@app.get("/", include_in_schema=False)
+async def root():
+    return RedirectResponse("/docs")
