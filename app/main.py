@@ -1,6 +1,6 @@
 import asyncio
 from contextlib import asynccontextmanager
-
+from fastapi.responses import RedirectResponse
 from fastapi import FastAPI
 
 from . import auth, config, db, dispatch, errors
@@ -27,7 +27,9 @@ errors.register(app)
 for module in (users, orders, riders, payments, support):
     app.include_router(module.router)
 
-
+@app.get("/", include_in_schema=False)
+async def root():
+    return RedirectResponse("/docs")
 @app.get("/health")
 async def health():
     await db.pool.fetchval("SELECT 1")
