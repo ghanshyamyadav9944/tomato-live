@@ -1,6 +1,9 @@
 # Tomato Live
 Order dispatch and live tracking backend. FastAPI, PostgreSQL, Redis.
 
+Hosted on a free plan: the first request after idle time can take about a minute.
+No WebSocket: live tracking is SSE at `GET /api/orders/{id}/track` (events: snapshot, status, assigned, location, payment).
+
 ## Run locally
     docker compose up -d
     python -m venv venv

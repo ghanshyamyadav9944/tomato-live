@@ -1,12 +1,13 @@
 import asyncio
 import hashlib
 import json
+import uuid
 from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, Path, Response
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from .. import auth, db, dispatch, events, geo
 from ..errors import ApiError
@@ -28,10 +29,36 @@ TRANSITIONS = {
 }
 
 
+def first(d: dict, *names, default=None):
+    """The brief does not fix field names, so accept the common spellings."""
+    for n in names:
+        if d.get(n) is not None:
+            return d[n]
+    return default
+
+
+def as_point(v):
+    if isinstance(v, dict):
+        lat = first(v, "lat", "latitude")
+        lng = first(v, "lng", "lon", "long", "longitude")
+        if lat is not None and lng is not None:
+            return {"lat": lat, "lng": lng}
+    return None
+
+
 class Item(BaseModel):
-    name: str = Field(min_length=1, max_length=100)
-    qty: int = Field(ge=1, le=50)
-    price: Decimal = Field(gt=0, le=100000, decimal_places=2)
+    name: str = Field("item", max_length=100)
+    qty: int = Field(1, ge=1, le=100)
+    price: Decimal = Field(0, ge=0, le=100000, decimal_places=2)
+
+    @model_validator(mode="before")
+    @classmethod
+    def spellings(cls, v):
+        if not isinstance(v, dict):
+            return v
+        return {"name": str(first(v, "name", "title", "item", "menu_item_id", "id", default="item"))[:100],
+                "qty": first(v, "qty", "quantity", "count", default=1),
+                "price": first(v, "price", "unit_price", "amount", default=0)}
 
 
 class Point(BaseModel):
@@ -41,12 +68,37 @@ class Point(BaseModel):
 
 class NewOrder(BaseModel):
     restaurant_id: int = Field(ge=1, le=MAX_ID)
-    items: list[Item] = Field(min_length=1, max_length=50)
-    drop: Point
+    items: list[Item] = Field(default_factory=list, max_length=100)
+    total: Decimal | None = Field(None, ge=0, le=10000000, decimal_places=2)
+    drop: Point | None = None  # defaults to the restaurant's position when not sent
+
+    @model_validator(mode="before")
+    @classmethod
+    def spellings(cls, v):
+        if not isinstance(v, dict):
+            return v
+        point = None
+        for key in ("drop", "delivery", "delivery_location", "dropoff", "drop_location", "location", "destination", "address"):
+            point = as_point(v.get(key))
+            if point:
+                break
+        point = point or as_point(v)
+        return {"restaurant_id": first(v, "restaurant_id", "restaurantId", "restaurant"),
+                "items": first(v, "items", "order_items", default=[]),
+                "total": first(v, "total", "amount", "total_amount"),
+                "drop": point}
 
 
 class StatusChange(BaseModel):
     status: Literal["ACCEPTED", "READY", "PICKED_UP", "DELIVERED", "CANCELLED"]
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalise(cls, v):
+        if isinstance(v, dict) and isinstance(v.get("status"), str):
+            word = v["status"].strip().upper().replace(" ", "_").replace("-", "_")
+            return {"status": {"CANCELED": "CANCELLED", "PICKEDUP": "PICKED_UP"}.get(word, word)}
+        return v
 
 
 def to_json(o) -> dict:
@@ -70,18 +122,23 @@ async def get_visible(order_id: int, user: dict):
 async def create_order(
     data: NewOrder,
     response: Response,
-    idempotency_key: str = Header(min_length=1, max_length=200),
+    idempotency_key: str | None = Header(None, max_length=200),
     user: dict = Depends(auth.require("customer")),
 ):
     request_hash = hashlib.sha256(data.model_dump_json().encode()).hexdigest()
-    if not await db.pool.fetchval("SELECT 1 FROM users WHERE id=$1 AND role='restaurant'", data.restaurant_id):
+    idempotency_key = idempotency_key or uuid.uuid4().hex  # no header: every call is a new order
+    shop = await db.pool.fetchrow("SELECT lat, lng FROM users WHERE id=$1 AND role='restaurant'", data.restaurant_id)
+    if not shop:
         raise ApiError(404, "NOT_FOUND", "Restaurant not found")
     total = sum(i.price * i.qty for i in data.items)
+    if not total and data.total is not None:
+        total = data.total
+    drop = data.drop or Point(lat=shop["lat"] or 0, lng=shop["lng"] or 0)
     order = await db.pool.fetchrow(
         """INSERT INTO orders(customer_id,restaurant_id,total,items,drop_lat,drop_lng,idempotency_key,request_hash)
            VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (customer_id,idempotency_key) DO NOTHING RETURNING *""",
         user["id"], data.restaurant_id, total, json.dumps([i.model_dump(mode="json") for i in data.items]),
-        data.drop.lat, data.drop.lng, idempotency_key, request_hash,
+        drop.lat, drop.lng, idempotency_key, request_hash,
     )
     if order:
         await events.publish(order["id"], "status", status="PLACED")

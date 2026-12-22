@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from .. import auth, db, events, geo
 from ..errors import ApiError
@@ -11,6 +11,13 @@ router = APIRouter(prefix="/api/riders")
 class Location(BaseModel):
     lat: float = Field(ge=-85, le=85)
     lng: float = Field(ge=-180, le=180)
+
+    @model_validator(mode="before")
+    @classmethod
+    def spellings(cls, v):
+        if isinstance(v, dict):
+            return {"lat": v.get("lat", v.get("latitude")), "lng": v.get("lng", v.get("lon", v.get("longitude")))}
+        return v
 
 
 def own(rider_id: int, user: dict):

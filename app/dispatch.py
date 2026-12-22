@@ -8,20 +8,25 @@ import asyncpg
 from . import config, db, events, geo
 
 QUEUE = "dispatch:queue"
+WAKE = asyncio.Event()
+GIVE_UP_SECONDS = 600
 log = logging.getLogger("dispatch")
 
 
 async def enqueue(order_id: int, delay: float = 0):
     await db.r.zadd(QUEUE, {str(order_id): time.time() + delay})
+    WAKE.set()
 
 
 async def process(order_id: int):
     order = await db.pool.fetchrow(
-        "SELECT o.status, o.rider_id, u.lat, u.lng FROM orders o JOIN users u ON u.id=o.restaurant_id WHERE o.id=$1",
+        "SELECT o.status, o.rider_id, u.lat, u.lng, EXTRACT(EPOCH FROM now() - o.status_changed_at) AS age FROM orders o JOIN users u ON u.id=o.restaurant_id WHERE o.id=$1",
         order_id,
     )
     if not order or order["status"] != "READY" or order["rider_id"]:
         return
+    if order["age"] > GIVE_UP_SECONDS:
+        return  # nobody took it for 10 minutes: stop polling (each retry costs Redis commands)
     await db.pool.execute(
         "UPDATE offers SET status='expired' WHERE order_id=$1 AND status='pending' AND expires_at <= now()", order_id
     )
@@ -61,20 +66,26 @@ async def process(order_id: int):
 
 
 async def worker():
-    last_sweep = 0.0
+    """Sleeps until the next order is due or enqueue() wakes it. A hosted Redis bills per command,
+    so a polling loop would burn the free quota in a day."""
+    rows = await db.pool.fetch("SELECT id FROM orders WHERE status='READY' AND rider_id IS NULL AND status_changed_at > now() - interval '10 minutes'")  # recover after restart
+    if rows:
+        await db.r.zadd(QUEUE, {str(x["id"]): time.time() for x in rows}, nx=True)
     while True:
         try:
-            if time.time() - last_sweep > 10:  # safety net if the queue is ever lost
-                last_sweep = time.time()
-                rows = await db.pool.fetch("SELECT id FROM orders WHERE status='READY' AND rider_id IS NULL")
-                if rows:
-                    await db.r.zadd(QUEUE, {str(x["id"]): time.time() for x in rows}, nx=True)
+            WAKE.clear()
             due = await db.r.zrangebyscore(QUEUE, 0, time.time(), start=0, num=50)
             for member in due:
                 if await db.r.zrem(QUEUE, member):  # only one worker wins the removal
                     await process(int(member))
-            if not due:
-                await asyncio.sleep(0.2)
+            if due:
+                continue
+            nxt = await db.r.zrange(QUEUE, 0, 0, withscores=True)
+            wait = min(30.0, max(0.05, nxt[0][1] - time.time())) if nxt else 30.0
+            try:
+                await asyncio.wait_for(WAKE.wait(), wait)
+            except asyncio.TimeoutError:
+                pass
         except asyncio.CancelledError:
             raise
         except Exception:

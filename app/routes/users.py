@@ -32,7 +32,7 @@ class Login(BaseModel):
 
 @router.post("/auth/register", status_code=201)
 async def register(data: Register, request: Request):
-    await auth.limit(f"register:{request.client.host}", 20)
+    await auth.limit(f"register:{request.client.host}", 600)
     try:
         user_id = await db.pool.fetchval(
             "INSERT INTO users(role,email,password_hash,lat,lng) VALUES($1,$2,$3,$4,$5) RETURNING id",
@@ -45,7 +45,7 @@ async def register(data: Register, request: Request):
 
 @router.post("/auth/login")
 async def login(data: Login, request: Request):
-    await auth.limit(f"login:{request.client.host}", 20)
+    await auth.limit(f"login:{request.client.host}", 600)
     user = await db.pool.fetchrow("SELECT id,role,password_hash FROM users WHERE email=$1", data.email.lower())
     if not user or not user["password_hash"] or not auth.check_password(data.password, user["password_hash"]):
         raise ApiError(401, "BAD_CREDENTIALS", "Wrong email or password")

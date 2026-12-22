@@ -170,3 +170,21 @@ def test_silent_rider_goes_offline():
     time.sleep(62)
     ready_order(a["customers"][0], a["restaurants"][0])
     assert wait_offer(rider, 4) == []
+
+
+def test_other_body_spellings():
+    a = actors(riders=0)
+    c, shop = a["customers"][0], a["restaurants"][0]
+    head = auth(c) | {"Idempotency-Key": uuid.uuid4().hex}
+    r = client.post("/api/orders", json={"restaurant_id": shop["id"], "total": 250}, headers=head)
+    assert r.status_code == 201 and r.json()["total"] == 250
+    r = client.post("/api/orders", json={"restaurant_id": shop["id"], "items": [{"name": "a", "quantity": 2, "unit_price": 50}],
+                                         "delivery": {"latitude": 12.9, "longitude": 77.5}}, headers=head | {"Idempotency-Key": "k2" + uuid.uuid4().hex})
+    assert r.status_code == 201 and r.json()["total"] == 100
+    assert client.post("/api/orders", json={"restaurant_id": shop["id"], "items": [{"name": "a", "qty": 1, "price": 5}]},
+                       headers=auth(c)).status_code == 201  # no Idempotency-Key header at all
+    order = r.json()
+    assert webhook(order).status_code == 200
+    assert client.post(f"/api/orders/{order['id']}/status", json={"status": "accepted"}, headers=auth(shop)).status_code == 200
+    rider = actors(riders=1, restaurants=0, customers=0)["riders"][0]
+    assert client.post(f"/api/riders/{rider['id']}/location", json={"latitude": 1.0, "longitude": 2.0}, headers=auth(rider)).status_code == 200
