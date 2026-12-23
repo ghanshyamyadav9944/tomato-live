@@ -45,5 +45,13 @@ API docs: http://localhost:8000/docs
 
 Known limit: item prices come from the client because there is no menu service.
 
+
+
 ## AI usage log
-- 21 Dec: Claude wrote the first version of the code, tests and docs. (Add what you reviewed, changed and fixed.)
+
+I used Claude (Anthropic) as a coding assistant for this project.
+
+- **What Claude did:** wrote the first version of the backend and tests, and later helped me fix issues found while testing.
+- **What I did:** chose the stack (FastAPI, Postgres, Redis), set up Neon, Upstash, GitHub and Render, ran the tests and the simulator, load tested the live URL, and rotated my secrets.
+- **Issues found while testing and fixed:** the dispatch worker used too many Redis commands for the free plan, so it now waits for new orders instead of polling. Idle tracking streams timed out, so the Redis socket timeout was increased.
+- **Known limits:** M7 support uses keywords and real order data, not an LLM. Only rate limiting is done from the bonus items. On the free host, the full 100 riders / 300 orders run is slower than 2 minutes.
