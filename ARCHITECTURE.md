@@ -30,7 +30,8 @@ The offer's `expires_at` is checked inside the UPDATE, so it returns 409 OFFER_E
 A ping is two Redis commands plus a set read; no SQL. Next step at larger scale: shard the GEO key by city or zone.
 
 ## Trade-offs
-- Redis sorted set as a delayed queue: simple. A crash mid-item is covered by a 10 s sweep of unassigned READY orders.
+- Redis sorted set as a delayed queue: simple. The worker sleeps until the next due item and wakes when a new order is queued, so an idle server sends almost no Redis commands. If the server restarts, it re-queues READY orders without a rider from the last 10 minutes. Orders stuck longer than 10 minutes are given up.
+
 - SSE over WebSocket: updates only go one way.
 - Each open tracking stream holds a Redis connection and reads the database on every event.
   Many viewers would need one shared reader per process.
