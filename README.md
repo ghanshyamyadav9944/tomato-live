@@ -5,6 +5,11 @@ Hosted on a free plan: the first request after idle time can take about a minute
 No WebSocket: live tracking is SSE at `GET /api/orders/{id}/track` (events: snapshot, status, assigned, location, payment).
 
 ## Run locally
+
+Live: https://tomato-live-xwwp.onrender.com (API docs at /docs)
+
+Admin login: set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the environment, then `POST /api/auth/login`.
+
     docker compose up -d
     python -m venv venv
     venv\Scripts\activate          # Linux/Mac: source venv/bin/activate
