@@ -51,6 +51,8 @@ API docs: http://localhost:8000/docs
 
 Known limit: item prices come from the client because there is no menu service.
 
+- Webhook: `POST /api/payments/webhook`, body `{"id":"evt_1","type":"payment.succeeded","data":{"order_id":1,"amount":180}}`, header `X-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>`. The amount must equal the order total. Signatures older than 5 minutes and repeated event ids are rejected.
+
 
 
 ## AI usage log
