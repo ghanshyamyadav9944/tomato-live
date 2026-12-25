@@ -2,7 +2,8 @@
 Order dispatch and live tracking backend. FastAPI, PostgreSQL, Redis.
 
 Hosted on a free plan: the first request after idle time can take about a minute.
-No WebSocket: live tracking is SSE at `GET /api/orders/{id}/track` (events: snapshot, status, assigned, location, payment).
+
+Live tracking uses SSE, not WebSocket: `GET /api/orders/{id}/track` with the customer's Bearer token. The first message is `snapshot` (status, rider, ETA in seconds). After that you get `status`, `offer`, `assigned`, `location` and `payment` events, and the ETA is recalculated on each update.
 
 ## Run locally
 
