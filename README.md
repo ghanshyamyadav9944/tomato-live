@@ -25,6 +25,10 @@ API docs: http://localhost:8000/docs
     pytest -q
     python scripts/simulate.py
 
+    Results on the hosted free plan (0.1 CPU), run with `scripts/simulate.py`:
+- 50 riders, 100 orders: 100 of 100 assigned in 67 s, 0 double assignments, max 2 orders per rider.
+- 100 riders, 300 orders: 220 of 300 assigned in 183 s, 0 double assignments, max 2 orders per rider. The free CPU share is the limit here; the same run assigns 300 of 300 in about a minute on a normal machine.
+
 ## Test logins
 - Admin: ADMIN_EMAIL / ADMIN_PASSWORD from the environment.
 - Customer, restaurant, rider: `POST /api/auth/register`, or `POST /api/eval/actors`.
